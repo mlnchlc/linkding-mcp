@@ -29,7 +29,7 @@ python3 -m pytest tests        # starts mcp.py against a stand-in linkding; neve
 - `log()` writes to stderr. Nothing but answers may go to stdout.
 
 ## Docker
-`Dockerfile` runs `stdio` by default, `compose.yaml` runs the socket. `.github/workflows/ci.yml` runs the tests, tries the image in both modes, and publishes it to `ghcr.io`: `latest` from `master`, version numbers from `v*` tags.
+`Dockerfile` runs `stdio` by default, `compose.yaml` runs the socket. `README.md` shows the same `compose.yaml` and settings: change both together. `.github/workflows/ci.yml` runs the tests, tries the image in both modes, and publishes it to `ghcr.io`: `latest` from `master`, version numbers from `v*` tags.
 
 ## Known gaps
 - linkding's API can't rename or merge tags, so `merge-tags` retags every bookmark and bundle. The old tag stays in linkding, unused (removing it would be deleting), and a bundle's search text isn't changed.
