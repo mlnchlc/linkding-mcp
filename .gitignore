@@ -1,0 +1,8 @@
+__pycache__/
+.pytest_cache/
+.env
+*.sock
+*.jsonl
+# Private to one installation
+CLAUDE.local.md
+deploy.sh
