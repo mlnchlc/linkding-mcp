@@ -51,7 +51,7 @@ def ld():
 def mcp(ld):
     with tempfile.TemporaryDirectory(dir="/tmp") as d:      # a socket path must be short
         path = f"{d}/mcp.sock"
-        p = subprocess.Popen([sys.executable, str(MCP)], stdout=subprocess.DEVNULL,
+        p = subprocess.Popen([sys.executable, str(MCP)], stderr=subprocess.DEVNULL,
                              env={**os.environ, "LINKDING_URL": ld.url, "LINKDING_TOKEN": "test", "MCP_SOCKET": path})
         for _ in range(100):
             if os.path.exists(path):
@@ -256,3 +256,28 @@ def test_old_style_is_unchanged(mcp):
     assert "no such tool" in mcp.refused("nope")
     for want, got in (("2024-11-05", "2024-11-05"), ("2025-11-25", "2025-11-25"), ("2026-07-28", "2025-11-25"), (["x"], "2025-11-25")):
         assert mcp.request("initialize", protocolVersion=want)["result"]["protocolVersion"] == got
+
+
+def test_stdio_servers_share_one_change_log(ld, tmp_path):
+    """Two servers at once, as with two clients: every change gets its own number, and stdout holds only answers."""
+    ids = [ld.add(url=f"https://e.example/{i}") for i in range(20)]
+    env = {**os.environ, "LINKDING_URL": ld.url, "LINKDING_TOKEN": "test", "MCP_SOCKET": str(tmp_path / "mcp.sock")}
+    servers = []
+    for half in (ids[:10], ids[10:]):
+        p = subprocess.Popen([sys.executable, str(MCP), "stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+        for i in half:
+            p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                                      "params": {"name": "add-tags", "arguments": {"id": i, "tags": ["t"]}}}).encode() + b"\n")
+        p.stdin.flush()
+        servers.append((p, half))
+    for p, half in servers:
+        out, _ = p.communicate(timeout=30)
+        assert [json.loads(line)["id"] for line in out.splitlines()] == half and p.returncode == 0
+    changes = [json.loads(line)["change"] for line in (tmp_path / "changes.jsonl").read_text().splitlines()]
+    assert changes == list(range(1, 21))
+
+
+def test_start_needs_settings(tmp_path):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LINKDING_")}
+    r = subprocess.run([sys.executable, str(MCP), "stdio"], env={**env, "MCP_SOCKET": str(tmp_path / "s")}, capture_output=True, text=True, timeout=20)
+    assert r.returncode == 1 and r.stderr.strip() == "set LINKDING_URL and LINKDING_TOKEN"

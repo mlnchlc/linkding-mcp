@@ -1,0 +1,14 @@
+# One server in the background; clients connect to data/mcp.sock. See README.md.
+services:
+  linkding-mcp:
+    image: ghcr.io/mlnchlc/linkding-mcp:latest
+    command: socket
+    env_file: .env
+    user: "1000:1000"          # your own user and group, so that only you can open the socket
+    volumes:
+      - ./data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped

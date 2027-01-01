@@ -26,34 +26,70 @@ Page titles and descriptions are written by strangers and may contain text aimed
 
 Tools that change several things at once have `dry_run`.
 
-## Run it
-You need Python 3.11 or newer, a recent linkding, and an API token from linkding's settings.
+## Install with Docker
+You need a recent linkding and an API token from linkding's settings. Add this to your MCP client's configuration; the client starts the container itself:
 
-```sh
-mkdir -p -m 700 ~/.local/state/linkding-mcp
-export LINKDING_URL=https://linkding.example.com
-export LINKDING_TOKEN=your-api-token
-export MCP_SOCKET=~/.local/state/linkding-mcp/mcp.sock
-python3 mcp.py
+```json
+{
+  "mcpServers": {
+    "linkding": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "-e", "LINKDING_URL", "-e", "LINKDING_TOKEN",
+               "-v", "linkding-mcp:/data", "ghcr.io/mlnchlc/linkding-mcp:latest"],
+      "env": {
+        "LINKDING_URL": "https://linkding.example.com",
+        "LINKDING_TOKEN": "your-api-token"
+      }
+    }
+  }
+}
 ```
 
-The server listens on a Unix socket that only your user can open. Whoever can open it can use every tool, so keep that folder private. The change log, `changes.jsonl`, is written next to the socket.
+The `linkding-mcp` volume keeps the change log, so `undo-change` still works after a restart. Inside the container, `localhost` is the container itself: use an address of linkding that other machines can reach too.
 
-It also runs well in a locked-down container: it only needs to reach linkding and write to the socket's folder.
+To build the image yourself: `docker build -t linkding-mcp .`
 
-## Connect a client
-MCP clients start a program and talk to it over standard input and output. `socat` connects that to the socket:
+### Keep the token away from the agent (Linux)
+Above, the API token is in the client's configuration, where an agent that can read your files may find it. With the token, it could delete bookmarks through linkding directly. To prevent that, run one server in the background and let clients connect to its socket. From a copy of this repository:
+
+```sh
+mkdir -m 700 data
+cp example.env .env && chmod 600 .env      # then fill in the address and the token
+docker compose up -d
+```
+
+`compose.yaml` runs it as user 1000; change `user` if `id -u` shows another number. This only helps if the agent can read neither `.env` nor use Docker.
+
+Clients then connect with `socat`, which links their input and output to the socket:
 
 ```json
 {
   "mcpServers": {
     "linkding": {
       "command": "socat",
-      "args": ["-t30", "STDIO", "UNIX-CONNECT:/home/you/.local/state/linkding-mcp/mcp.sock"]
+      "args": ["-t30", "STDIO", "UNIX-CONNECT:/path/to/linkding-mcp/data/mcp.sock"]
     }
   }
 }
 ```
+
+Whoever can open the socket can use every tool, so keep that folder private.
+
+## Run without Docker
+With Python 3.11 or newer, on Linux or macOS:
+
+```sh
+mkdir -p -m 700 ~/.local/state/linkding-mcp
+export LINKDING_URL=https://linkding.example.com
+export LINKDING_TOKEN=your-api-token
+export MCP_SOCKET=~/.local/state/linkding-mcp/mcp.sock
+python3 mcp.py            # on the socket; "python3 mcp.py stdio" for a client that starts it itself
+```
+
+| Setting | Meaning |
+|---|---|
+| `LINKDING_URL`, `LINKDING_TOKEN` | Your linkding and its API token. Required |
+| `MCP_SOCKET` | Path of the socket. The change log, `changes.jsonl`, is kept in the same folder, in stdio mode too |
 
 The server speaks MCP revision 2026-07-28 and the older revisions that start with `initialize`.
 
@@ -63,3 +99,6 @@ python3 -m pytest tests
 ```
 
 They run the real server against a small stand-in for linkding, never against your bookmarks.
+
+## License
+[MIT](LICENSE)

@@ -1,6 +1,6 @@
 # linkding-mcp
 
-MCP server for [linkding](https://linkding.link) (bookmarks). One file, `mcp.py`, Python standard library only (3.11 or newer). It listens on a Unix socket (one JSON message per line) and talks to linkding's REST API. Setup and the list of tools are in `README.md`.
+MCP server for [linkding](https://linkding.link) (bookmarks). One file, `mcp.py`, Python standard library only (3.11 or newer). It reads one JSON message per line, on a Unix socket (the default) or with `mcp.py stdio` on standard input and output, and talks to linkding's REST API. Setup and the list of tools are in `README.md`.
 
 ```
 python3 -m pytest tests        # starts mcp.py against a stand-in linkding; never touches real bookmarks
@@ -25,6 +25,11 @@ python3 -m pytest tests        # starts mcp.py against a stand-in linkding; neve
 - `edit()`: shared by `update-bookmark` and `update-bundle`.
 - `TOOLS`: name → function, description, input schema. **To add a tool:** write the function, add it here and in `README.md`, add a test, and extend `tests/fake_linkding.py` if it needs another endpoint.
 - Answers are limited to 8,000 characters in searches (`next_offset` continues) and 32,000 in general.
+- `locked()`: a file lock, because in stdio mode every client has its own server and they share one change log.
+- `log()` writes to stderr. Nothing but answers may go to stdout.
+
+## Docker
+`Dockerfile` runs `stdio` by default, `compose.yaml` runs the socket. `.github/workflows/ci.yml` runs the tests, tries the image in both modes, and publishes it to `ghcr.io`: `latest` from `master`, version numbers from `v*` tags.
 
 ## Known gaps
 - linkding's API can't rename or merge tags, so `merge-tags` retags every bookmark and bundle. The old tag stays in linkding, unused (removing it would be deleting), and a bundle's search text isn't changed.

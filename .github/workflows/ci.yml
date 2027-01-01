@@ -1,0 +1,84 @@
+name: CI
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest
+      - run: python -m pytest -q tests
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: linkding-mcp:test
+      - name: Try the image in both modes
+        run: |
+          set -euo pipefail
+          printf 'LINKDING_URL=http://linkding.invalid\nLINKDING_TOKEN=test\n' > .env
+          lock="--read-only --cap-drop ALL --security-opt no-new-privileges --env-file .env"
+          # stdio, with a new named volume: get-changes needs /data, list needs nothing
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"merge-tags","arguments":{"old":"a","new":"b"}}}' |
+            docker run --rm -i $lock -v try:/data linkding-mcp:test > out
+          cat out
+          jq -se '(.[0].result.tools | length) > 10 and (.[1].result.content[0].text | contains("linkding doesn'"'"'t answer"))' out
+          # the socket, as in compose.yaml
+          mkdir -m 700 data
+          sed -i "s|image: .*|image: linkding-mcp:test|; s|user: .*|user: \"$(id -u):$(id -g)\"|" compose.yaml
+          docker compose up -d
+          timeout 20 sh -c 'until test -S data/mcp.sock; do sleep 0.5; done'
+          python3 - <<'PY' | grep -q search-bookmarks
+          import socket
+          s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect("data/mcp.sock")
+          s.sendall(b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n')
+          print(s.makefile().readline())
+          PY
+          time docker compose stop --timeout 8
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq)")" = 0
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+      - if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - if: github.event_name == 'push'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
